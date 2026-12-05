@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>賞味期限カレンダー</title>
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="期限カレンダー">
+<script src="config.js"></script>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" id="ati" href="icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 売り場のバックヤードで使う、やさしく迷わない道具
+   IDEA: 値下げシール（黄・赤）を貼る売場の期限台帳
+   PICTURE: 商品×日付のカレンダーそのもの。シール色のマスが主役
+   COLOUR and TYPE: 白地・墨色、シールの黄 #ffd60a と赤 #e5251b。M PLUS Rounded 1c
+   LAYOUT: 上にタイトルと保存状態、中央いっぱいにカレンダー、下に大きな操作ボタン */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121417);--ink:light-dark(#1d1f22,#eceff2);--sub:light-dark(#62676e,#a3a9b0);--line:light-dark(#e3e5e8,#2c3036);--soft:light-dark(#f3f4f6,#1b1e22);--y:#ffd60a;--yd:#8f7200;--r:#e5251b;--rd:#6f1712;--m:#5e8f6a;--md:#2a4a36;--sat:light-dark(#2563eb,#7aa7ff);--sun:light-dark(#d0342c,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;padding-top:env(safe-area-inset-top);background:var(--bg);color:var(--ink);font:16px/1.5 "M PLUS Rounded 1c","Hiragino Maru Gothic ProN","Hiragino Sans",sans-serif;display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:3px solid var(--sat);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{padding:10px max(3vw,12px) 8px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+.top h1{font-size:19px;line-height:1.2;margin:0;font-weight:800}
+.top h1 small{display:block;font-size:13px;font-weight:500;color:var(--sub)}
+.sync{min-height:44px;border-radius:22px;border:2px solid var(--line);background:var(--bg);padding:0 14px;font-size:14px;font-weight:700;white-space:nowrap}
+.sync.need{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.sync.warn{border-color:var(--r);color:var(--r)}
+.sync.ok{color:var(--sub)}
+.sync[hidden]{display:none}
+.demo{display:none;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:8px max(3vw,12px);background:repeating-linear-gradient(135deg,light-dark(#e3ecff,#18233a) 0 14px,light-dark(#d4e2ff,#1c2a46) 14px 28px);border-bottom:2px solid var(--sat)}
+body.dm .demo{display:flex}
+.demo .badge{background:var(--sat);color:#fff;border-radius:8px;padding:4px 10px;font-weight:800;font-size:14px;line-height:1.3}
+.demo .badge small{font-weight:500;font-size:12px;margin-left:6px}
+.demo .vd{display:flex;align-items:center;gap:4px;order:3;flex-basis:100%}
+.demo button{height:44px;min-width:44px;border:0;border-radius:10px;background:var(--bg);font-weight:700;font-size:15px;padding:0 10px}
+.demo input{height:44px;border:0;border-radius:10px;background:var(--bg);padding:0 6px;font-size:16px;font-weight:700;width:146px}
+.demo .end{margin-left:auto;order:2;background:var(--sat);color:#fff;height:36px}
+.demo .vd input{flex:1;max-width:180px}
+.bar .dbtn{font-size:13px;line-height:1.25;border-width:1px;border-color:var(--line);color:var(--sub);padding:0 10px}
+body.dm .bar #dOn{display:none}
+.legend{display:flex;flex-wrap:wrap;gap:6px 12px;padding:6px max(3vw,12px);font-size:13px;color:var(--sub);align-items:center}
+.legend i{display:inline-block;width:18px;height:18px;border-radius:5px;vertical-align:-4px;margin-right:4px}
+.legend .cnt{margin-left:auto;font-weight:700;color:var(--ink)}
+</style>
+<header class="top">
+  <h1>賞味期限カレンダー<small>商品名を長押しして上下に動かすと並べ替え</small></h1>
+  <button class="sync" id="sync" hidden></button>
+</header>
+<div class="demo" id="demo" role="region" aria-label="デモモード">
+  <span class="badge">デモ中<small>操作は保存されません</small></span>
+  <span class="vd">
+    <button id="prev" aria-label="1日戻す">◀</button>
+    <input id="vday" type="date" aria-label="仮の今日の日付">
+    <button id="next" aria-label="1日進める">▶</button>
+    <button id="real">今日へ</button>
+  </span>
+  <button class="end" id="dEnd">デモ終了</button>
+</div>
+<div class="legend">
+  <span><i style="background:var(--y)"></i>最初の値下げ</span>
+  <span><i style="background:var(--yd)"></i>確認済み</span>
+  <span><i style="background:var(--r)"></i>最終値下げ</span>
+  <span><i style="background:var(--rd)"></i>確認済み</span>
+  <span><i style="background:var(--m)"></i>期限切れ</span>
+  <span><i style="background:var(--md)"></i>確認済み</span>
+  <span class="cnt" id="cnt"></span>
+</div>
+
+<style>
+.wrap{flex:1;overflow:auto;border-top:1px solid var(--line);overscroll-behavior:contain;--nw:clamp(96px,26vw,180px);--tw:52px;--cw:48px}
+table{border-collapse:separate;border-spacing:0}
+thead th{position:sticky;top:0;z-index:3;background:var(--bg);font-weight:700;font-size:13px;line-height:1.15;height:48px;width:var(--cw);min-width:var(--cw);border-bottom:2px solid var(--line);border-right:1px solid var(--line)}
+thead th i{display:block;font-style:normal;font-weight:500;font-size:12px}
+thead th.sa{color:var(--sat)}thead th.su{color:var(--sun)}
+thead th.mo{border-left:2px solid var(--sub)}
+thead th.today{background:var(--ink);color:var(--bg)}
+thead th.corner{left:0;z-index:5;width:var(--nw);min-width:var(--nw);max-width:var(--nw);text-align:left;padding-left:10px;color:var(--sub)}
+th.name{position:sticky;left:0;z-index:2;background:var(--bg);width:var(--nw);min-width:var(--nw);max-width:var(--nw);padding:0;border-bottom:1px solid var(--line);border-right:1px solid var(--line)}
+.nm{display:flex;flex-direction:column;justify-content:center;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation;width:100%;height:56px;border:0;background:none;text-align:left;padding:4px 8px 4px 10px;font-weight:700;font-size:15px;line-height:1.25}
+.nm span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nm small{display:block;font-size:11px;font-weight:500;opacity:.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+td.c{height:56px;text-align:center;font-weight:800;font-size:17px;border-bottom:1px solid var(--line);border-right:1px solid var(--line);cursor:pointer;font-variant-numeric:tabular-nums}
+td.pa{background:var(--soft)}
+td.mo{border-left:2px solid var(--sub)}
+td.td{box-shadow:inset 2px 0 var(--ink),inset -2px 0 var(--ink)}
+.y{background:var(--y)!important;color:#1d1f22!important}
+.y.ok{background:var(--yd)!important;color:#fff!important}
+.r{background:var(--r)!important;color:#fff!important}
+.r.ok{background:var(--rd)!important;color:#ffd9d6!important}
+.y:not(.ok),.r:not(.ok){animation:blink 1.6s ease-in-out infinite}
+@keyframes blink{50%{filter:brightness(1.15) saturate(1.2)}}
+.m{background:var(--m)!important;color:#fff!important}
+td.c.m:not(.ok){background:var(--m) radial-gradient(circle at 30% 35%,rgb(255 255 255/.2) 0 1.5px,transparent 2.5px) 0 0/10px 12px!important}
+.m.ok{background:var(--md)!important;color:#cfe6d6!important}
+.m:not(.ok){animation:blink 1.6s ease-in-out infinite}
+thead th.corner2{left:var(--nw);z-index:5;width:var(--tw);min-width:var(--tw);border-right:2px solid var(--line);color:var(--sub)}
+td.tot{position:sticky;left:var(--nw);z-index:2;background:var(--bg);width:var(--tw);min-width:var(--tw);text-align:center;font-weight:800;font-size:17px;border-bottom:1px solid var(--line);border-right:2px solid var(--line);cursor:pointer;font-variant-numeric:tabular-nums;color:var(--sat)}
+td.tot u{text-decoration:none;border-bottom:2px dotted currentColor}
+tr.drag>*{box-shadow:inset 0 3px var(--sat),inset 0 -3px var(--sat)!important}
+tr.drag th.name{background:light-dark(#e8f0ff,#1d2a40)}
+body.dragging{cursor:grabbing;-webkit-user-select:none;user-select:none}
+.empty{padding:40px 16px;color:var(--sub);text-align:left}
+</style>
+<main class="wrap" id="wrap"><table id="grid"></table></main>
+
+<style>
+.bar{display:flex;gap:10px;padding:10px max(3vw,12px) max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--bg)}
+.btn{min-height:48px;border-radius:14px;border:2px solid var(--ink);background:var(--bg);font-weight:700;padding:0 16px;font-size:16px}
+.btn.pri{background:var(--ink);color:var(--bg)}
+.btn.dan{border-color:var(--r);color:var(--r)}
+.btn.dan.arm,.btn.pri.arm{background:var(--r);border-color:var(--r);color:#fff}
+.bar .pri{flex:1}
+.toast{position:fixed;left:50%;bottom:84px;transform:translate(-50%,20px);opacity:0;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;font-weight:700;transition:.25s;pointer-events:none;width:max-content;max-width:90vw;text-align:center;z-index:20}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+</style>
+<footer class="bar">
+  <button class="btn pri" id="addP">＋ 商品を追加</button>
+  <button class="btn dbtn" id="imp">商品名<br>一括登録</button>
+  <button class="btn dbtn" id="dOn">デモ<br>機能 ON</button>
+</footer>
+<div class="toast" id="toast" role="status"></div>
+
+<style>
+.ov{position:fixed;inset:0;background:rgb(0 0 0/.45);display:none;align-items:flex-end;justify-content:center;z-index:10}
+.ov.on{display:flex}
+.sh{background:var(--bg);width:min(520px,100%);border-radius:22px 22px 0 0;padding:20px 18px max(18px,env(safe-area-inset-bottom));max-height:92dvh;overflow:auto}
+@media(min-width:700px){.ov{align-items:center}.sh{border-radius:22px}}
+.sh h3{margin:0;font-size:22px;line-height:1.2}
+.sh .meta{color:var(--sub);font-size:14px;margin:4px 0 14px}
+.qty{display:flex;align-items:center;justify-content:center;gap:10px;margin:8px 0 12px}
+.qty input{width:130px;height:68px;text-align:center;font-size:36px;font-weight:800;border:2px solid var(--line);border-radius:16px;background:var(--soft)}
+.qty b{font-size:16px;color:var(--sub)}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.steps button{height:56px;border-radius:14px;border:0;background:var(--soft);font-size:20px;font-weight:800}
+.gone{width:100%;margin-top:8px}
+.acts{display:flex;gap:10px;margin-top:16px}.acts .btn{flex:1}
+.fld{display:block;margin-bottom:14px;font-weight:700;font-size:15px}
+.fld input{display:block;width:100%;height:50px;margin-top:6px;border:2px solid var(--line);border-radius:12px;background:var(--soft);padding:0 12px;font-size:17px}
+.fld .row{display:flex;align-items:center;gap:8px;margin-top:6px;font-weight:500}
+.fld .row input{width:90px;margin:0;text-align:center;font-weight:800}
+.fld em{display:block;font-style:normal;font-weight:500;font-size:13px;color:var(--sub)}
+.err{color:var(--r);font-size:14px;font-weight:700;min-height:1.2em}
+.ls{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.lr{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.ld b{font-size:16px}.ld small{display:block;font-size:13px;color:var(--sub);margin-left:18px}
+.lq{display:flex;align-items:center;gap:6px;flex:none}
+.lq button{width:48px;height:48px;border:0;border-radius:12px;background:var(--soft);font-size:22px;font-weight:800}
+.lq input{width:60px;height:48px;text-align:center;font-size:20px;font-weight:800;border:2px solid var(--line);border-radius:12px;background:var(--bg)}
+.dot.y{background:var(--y)}.dot.r{background:var(--r)}.dot.m{background:var(--m)}.dot{animation:none!important}
+.opt{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:2px solid var(--line);border-radius:14px;margin-bottom:8px;cursor:pointer}
+.opt:has(input:checked){border-color:var(--ink)}
+.opt input{width:22px;height:22px;margin:2px 0 0;flex:none;accent-color:var(--ink)}
+.opt b{display:block}.opt small{display:block;color:var(--sub);font-size:13px}
+.fld input[type=file]{height:auto;padding:12px;font-size:15px}
+.pv{background:var(--soft);border-radius:12px;padding:10px 12px;font-size:14px;margin:4px 0 0}
+.pv:empty{display:none}
+.pv .dan{color:var(--r);font-weight:700}
+.btn:disabled{opacity:.4}
+.dot{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin-right:4px}
+</style>
+<div class="ov" id="ov"><div class="sh" id="sh" role="dialog" aria-modal="true"></div></div>
+
+<script>
+{
+const KEY='kigen-data-v2',WD='日月火水木金土';
+const pad=n=>String(n).padStart(2,'0');
+const ds=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const pd=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const add=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+n);return ds(d)};
+const diff=(a,b)=>Math.round((pd(b)-pd(a))/864e5);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const jp=s=>{const d=pd(s);return `${d.getMonth()+1}月${d.getDate()}日(${WD[d.getDay()]})`};
+const uid=()=>Math.random().toString(36).slice(2,10);
+const realToday=()=>ds(new Date());
+const $=id=>document.getElementById(id);
+
+function load(){try{const j=JSON.parse(localStorage.getItem(KEY));if(j&&Array.isArray(j.products))return j}catch(e){}return {products:[],updatedAt:0,lotsAt:0}}
+function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function save(kind){if(demo)return;S.updatedAt=Date.now();saveLocal();Sync.changed(kind||'both')}
+let S=load(),T=realToday(),demo=null;
+
+/* アラーム段階: 0 なし / 1 最初の値下げ / 2 最終値下げ / 3 期限切れ */
+const CL=['','y','r','m'],LN=['','値下げ','最終値下げ','期限切れ'];
+const total=p=>Object.values(p.lots).reduce((a,l)=>a+(l.q>0?l.q:0),0);
+function level(p,date){
+  const l=p.lots[date];if(!l||l.q<=0)return 0;
+  const d=diff(T,date);if(d<0)return 3;
+  if(p.a2!=null&&d<=p.a2)return 2;
+  if(p.a1!=null&&d<=p.a1)return 1;
+  return 0;
+}
+function cellCls(p,date){
+  const lv=level(p,date);if(!lv)return '';
+  return CL[lv]+(p.lots[date].ack>=lv?' ok':'');
+}
+function rowCls(p){
+  let un=0,ok=0;
+  for(const k in p.lots){const lv=level(p,k);if(lv>0){if(p.lots[k].ack>=lv)ok=Math.max(ok,lv);else un=Math.max(un,lv)}}
+  return un?CL[un]:ok?CL[ok]+' ok':'';
+}
+const alarmText=p=>{const f=v=>v==null?'－':v+'日前';return p.a1==null&&p.a2==null?'':`${f(p.a1)} / ${f(p.a2)}`};
+
+function render(jump){
+  const wrap=$('wrap'),keep=wrap.scrollLeft;
+  let last=add(T,60);
+  for(const p of S.products)for(const k in p.lots)if(p.lots[k].q>0&&k>add(last,-7))last=add(k,7);
+  const start=add(T,-7),n=diff(start,last)+1;
+  const dates=Array.from({length:n},(_,i)=>add(start,i));
+  let h='<thead><tr><th class="corner">商品名</th><th class="corner2">在庫計</th>'+dates.map((s,i)=>{
+    const d=pd(s),w=d.getDay();
+    const c=[w===6?'sa':w===0?'su':'',s===T?'today':'',d.getDate()===1&&i?'mo':''].join(' ');
+    const top=(i===0||d.getDate()===1)?`${d.getMonth()+1}/${d.getDate()}`:d.getDate();
+    return `<th class="${c}" data-d="${s}">${top}<i>${WD[w]}</i></th>`;
+  }).join('')+'</tr></thead><tbody>';
+  if(!S.products.length)h+=`<tr><td class="empty" colspan="${n+2}">商品がありません。下の「＋ 商品を追加」から登録してください。${Sync.on&&!Sync.signed()?'<br>右上の「Googleでログインして保存」を押すと、データがあなたのGoogleドライブに保存されます。':''}</td></tr>`;
+  h+=S.products.map(p=>`<tr><th class="name ${rowCls(p)}"><button class="nm" data-p="${esc(p.id)}"><span>${esc(p.name)}</span>${alarmText(p)?`<small>${alarmText(p)}</small>`:''}</button></th><td class="tot" data-p="${esc(p.id)}" aria-label="在庫の一覧"><u>${total(p)}</u></td>`+
+    dates.map(s=>{
+      const l=p.lots[s],q=l&&l.q>0?l.q:'';
+      const c=['c',cellCls(p,s),s===T?'td':'',s<T?'pa':'',pd(s).getDate()===1&&s!==start?'mo':''].join(' ');
+      return `<td class="${c}" data-p="${esc(p.id)}" data-d="${s}">${q}</td>`;
+    }).join('')+'</tr>').join('')+'</tbody>';
+  $('grid').innerHTML=h;
+  $('vday').value=T;
+  const c=[0,0,0,0];
+  for(const p of S.products)for(const k in p.lots){const lv=level(p,k);if(lv>0&&p.lots[k].ack<lv)c[lv]++}
+  $('cnt').innerHTML=(c[1]||c[2]||c[3])?'未確認 '+['','y','r','m'].map((v,i)=>i&&c[i]?`<span class="dot" style="background:var(--${v})"></span>${c[i]} `:'').join(''):'未確認アラームなし';
+  if(jump){
+    const th=$('grid').querySelector('thead th.today'),cw=th?th.offsetWidth:48;
+    wrap.scrollLeft=th?th.offsetLeft-$('grid').querySelector('th.corner').offsetWidth-$('grid').querySelector('th.corner2').offsetWidth-cw*2:0;
+  }else wrap.scrollLeft=keep;
+}
+
+let tt;
+function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),2600)}
+function openSheet(html){$('toast').classList.remove('on');$('sh').innerHTML=html;$('ov').classList.add('on');const f=$('sh').querySelector('[data-focus]');if(f)setTimeout(()=>f.focus(),50)}
+function closeSheet(){$('ov').classList.remove('on')}
+$('ov').addEventListener('click',e=>{if(e.target.id==='ov')closeSheet()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
+const find=id=>S.products.find(p=>p.id===id);
+
+function stockSheet(p,date){
+  const cur=p.lots[date]&&p.lots[date].q>0?p.lots[date].q:0,d=diff(T,date);
+  const when=d<0?`期限切れ（${-d}日経過）`:d===0?'今日が期限':`期限まであと${d}日`;
+  openSheet(`<h3>${esc(p.name)}</h3>
+  <p class="meta">賞味期限 ${jp(date)}・${when}<br>${cur?`いまの在庫 ${cur}個`:'この日付の在庫はまだありません（入荷を登録）'}</p>
+  <div class="qty"><input id="q" type="number" inputmode="numeric" min="0" value="${cur}" aria-label="数量" data-focus><b>個</b></div>
+  <div class="steps"><button data-n="-1">−1</button><button data-n="1">＋1</button><button data-n="5">＋5</button><button data-n="10">＋10</button></div>
+  ${cur?'<button class="btn gone" data-z>全部なくなった（0にする）</button>':''}
+  <div class="acts"><button class="btn" data-x>キャンセル</button><button class="btn pri" data-ok>決定</button></div>`);
+  const q=$('q'),sh=$('sh');
+  sh.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{q.value=Math.max(0,(parseInt(q.value)||0)+ +b.dataset.n)});
+  const z=sh.querySelector('[data-z]');if(z)z.onclick=()=>{q.value=0};
+  sh.querySelector('[data-x]').onclick=closeSheet;
+  sh.querySelector('[data-ok]').onclick=()=>{
+    const v=Math.max(0,parseInt(q.value)||0);
+    if(v>0){if(p.lots[date])p.lots[date].q=v;else p.lots[date]={q:v,ack:0}}else delete p.lots[date];
+    save('lots');closeSheet();render();
+    toast(v===cur?'変更はありません':cur===0?`${p.name}を${v}個 登録しました`:v===0?'在庫を0にしました':`${cur}個 → ${v}個 に変更しました`);
+  };
+}
+
+function listSheet(p){
+  const w=Object.entries(p.lots).filter(([,l])=>l.q>0).sort(([a],[b])=>a<b?-1:1).map(([d,l])=>({d,q:l.q,o:l.q}));
+  const row=(x,i)=>{const lv=level(p,x.d),dd=diff(T,x.d);
+    const st=dd<0?`${-dd}日経過`:dd===0?'今日まで':`あと${dd}日`;
+    return `<li class="lr"><span class="ld"><span class="dot ${lv?CL[lv]:''}" style="${lv?'':'background:var(--line)'}"></span><b>${jp(x.d)}</b><small>${lv?LN[lv]+'・':''}${st}</small></span>
+    <span class="lq"><button data-i="${i}" data-n="-1" aria-label="1つ減らす">−</button><input data-i="${i}" type="number" inputmode="numeric" min="0" value="${x.q}" aria-label="数量"><button data-i="${i}" data-n="1" aria-label="1つ増やす">＋</button></span></li>`};
+  openSheet(`<h3>${esc(p.name)}</h3><p class="meta">賞味期限ごとの在庫・合計 <b id="lt">${total(p)}</b>個</p>
+  ${w.length?`<ul class="ls">${w.map(row).join('')}</ul>`:'<p class="meta">在庫はありません。カレンダーの欄をタップして登録してください。</p>'}
+  <div class="acts"><button class="btn" data-x>キャンセル</button><button class="btn pri" data-ok>決定</button></div>`);
+  const sh=$('sh'),sum=()=>{$('lt').textContent=w.reduce((a,x)=>a+x.q,0)};
+  sh.querySelectorAll('.lq button').forEach(b=>b.onclick=()=>{const x=w[b.dataset.i];x.q=Math.max(0,x.q+ +b.dataset.n);sh.querySelector(`input[data-i="${b.dataset.i}"]`).value=x.q;sum()});
+  sh.querySelectorAll('.lq input').forEach(inp=>inp.oninput=()=>{w[inp.dataset.i].q=Math.max(0,parseInt(inp.value)||0);sum()});
+  sh.querySelector('[data-x]').onclick=closeSheet;
+  sh.querySelector('[data-ok]').onclick=()=>{
+    let ch=0;for(const x of w){if(x.q===x.o)continue;ch++;if(x.q>0)p.lots[x.d].q=x.q;else delete p.lots[x.d]}
+    save('lots');closeSheet();render();toast(ch?`在庫を変更しました（合計 ${total(p)}個）`:'変更はありません');
+  };
+}
+
+function productSheet(p){
+  const isNew=!p;
+  openSheet(`<h3>${isNew?'商品を追加':'商品を編集'}</h3><p class="meta">アラームは空欄にすると使いません</p>
+  <label class="fld">商品名<input id="pn" value="${isNew?'':esc(p.name)}" placeholder="例：牛乳 1L" data-focus></label>
+  <label class="fld"><span class="dot" style="background:var(--y)"></span>最初の値下げ（黄色）<span class="row">賞味期限の<input id="a1" type="number" inputmode="numeric" min="0" value="${!isNew&&p.a1!=null?p.a1:''}">日前</span></label>
+  <label class="fld"><span class="dot" style="background:var(--r)"></span>最終値下げ（赤色）<span class="row">賞味期限の<input id="a2" type="number" inputmode="numeric" min="0" value="${!isNew&&p.a2!=null?p.a2:''}">日前</span><em>0日前 = 賞味期限の当日</em></label>
+  <p class="err" id="er"></p>
+  <div class="acts"><button class="btn" data-x>キャンセル</button><button class="btn pri" data-ok>${isNew?'追加する':'保存する'}</button></div>
+  ${isNew?'':'<div class="fld">並び順（すぐ反映されます）<span class="row"><button class="btn" data-mv="-1">▲ 上へ</button><button class="btn" data-mv="1">▼ 下へ</button></span></div><div class="acts"><button class="btn dan" data-del>この商品を削除</button></div>'}`);
+  const sh=$('sh'),num=id=>{const v=$(id).value.trim();return v===''?null:Math.max(0,parseInt(v)||0)};
+  sh.querySelector('[data-x]').onclick=closeSheet;
+  sh.querySelector('[data-ok]').onclick=()=>{
+    const name=$('pn').value.trim(),a1=num('a1'),a2=num('a2');
+    if(!name){$('er').textContent='商品名を入れてください';return}
+    if(S.products.some(x=>x!==p&&x.name===name)){$('er').textContent='同じ名前の商品がすでにあります';return}
+    if(a1!=null&&a2!=null&&a2>=a1){$('er').textContent='最終値下げは、最初の値下げより小さい日数にしてください';return}
+    if(isNew)S.products.push({id:uid(),name,a1,a2,lots:{}});else Object.assign(p,{name,a1,a2});
+    save('both');closeSheet();render();toast(isNew?`「${name}」を追加しました。カレンダーの欄をタップして在庫を登録できます`:'保存しました');
+  };
+  sh.querySelectorAll('[data-mv]').forEach(b=>b.onclick=()=>{
+    const i=S.products.indexOf(p),k=i+ +b.dataset.mv;
+    if(k<0||k>=S.products.length){toast(k<0?'すでに一番上です':'すでに一番下です');return}
+    S.products.splice(i,1);S.products.splice(k,0,p);save('list');render();toast(`${k+1}番目に移動しました`);
+  });
+  const del=sh.querySelector('[data-del]');
+  if(del)del.onclick=()=>{
+    if(!del.classList.contains('arm')){del.classList.add('arm');del.textContent='もう一度押すと削除します';return}
+    S.products=S.products.filter(x=>x!==p);save('both');closeSheet();render();toast(`「${p.name}」を削除しました`);
+  };
+}
+
+$('grid').addEventListener('click',e=>{
+  if(suppress)return;
+  const nm=e.target.closest('.nm');if(nm){productSheet(find(nm.dataset.p));return}
+  const tot=e.target.closest('td.tot');if(tot){listSheet(find(tot.dataset.p));return}
+  const td=e.target.closest('td.c');if(!td)return;
+  const p=find(td.dataset.p),date=td.dataset.d,lv=level(p,date);
+  if(lv>0&&p.lots[date].ack<lv){
+    p.lots[date].ack=lv;save('lots');render();
+    toast(`${LN[lv]}を確認しました（もう一度タップで在庫を変更）`);
+    return;
+  }
+  stockSheet(p,date);
+});
+/* 長押しドラッグで並べ替え */
+let dg=null,suppress=false;
+function dStart(e,x,y){
+  const nm=e.target.closest('.nm');if(!nm)return;
+  const row=nm.closest('tr');
+  dg={row,x,y,on:false,timer:setTimeout(()=>{dg.on=true;row.classList.add('drag');document.body.classList.add('dragging');try{navigator.vibrate&&navigator.vibrate(20)}catch(_){}},450)};
+}
+function dMove(e,x,y){
+  if(!dg)return;
+  if(!dg.on){if(Math.abs(x-dg.x)+Math.abs(y-dg.y)>10){clearTimeout(dg.timer);dg=null}return}
+  if(e.cancelable)e.preventDefault();
+  const w=$('wrap'),wr=w.getBoundingClientRect();
+  if(y<wr.top+70)w.scrollTop-=14;else if(y>wr.bottom-40)w.scrollTop+=14;
+  const el=document.elementFromPoint(wr.left+16,y),tr=el&&el.closest('tbody tr');
+  if(tr&&tr!==dg.row&&tr.parentNode===dg.row.parentNode){
+    const r=tr.getBoundingClientRect();tr.parentNode.insertBefore(dg.row,y<r.top+r.height/2?tr:tr.nextSibling);
+  }
+}
+function dEnd(){
+  if(!dg)return;clearTimeout(dg.timer);
+  if(dg.on){
+    const ids=[...$('grid').querySelectorAll('tbody .nm')].map(b=>b.dataset.p);
+    const moved=ids.join()!==S.products.map(p=>p.id).join();
+    S.products=ids.map(find).filter(Boolean);save('list');
+    suppress=true;setTimeout(()=>{suppress=false},400);
+    document.body.classList.remove('dragging');render();
+    if(moved)toast('並び順を変更しました');
+  }
+  dg=null;
+}
+const G=$('grid');
+G.addEventListener('touchstart',e=>dStart(e,e.touches[0].clientX,e.touches[0].clientY),{passive:true});
+document.addEventListener('touchmove',e=>{if(dg)dMove(e,e.touches[0].clientX,e.touches[0].clientY)},{passive:false});
+document.addEventListener('touchend',dEnd);document.addEventListener('touchcancel',dEnd);
+G.addEventListener('mousedown',e=>{if(e.button===0)dStart(e,e.clientX,e.clientY)});
+document.addEventListener('mousemove',e=>{if(dg)dMove(e,e.clientX,e.clientY)});
+document.addEventListener('mouseup',dEnd);
+G.addEventListener('contextmenu',e=>{if(e.target.closest('.nm'))e.preventDefault()});
+$('addP').onclick=()=>productSheet(null);
+/* ===== 商品名一括登録 ===== */
+async function readText(file){
+  const buf=await file.arrayBuffer();let t;
+  try{t=new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(e){t=new TextDecoder('shift_jis').decode(buf)}
+  return t.replace(/^﻿/,'');
+}
+function firstField(line){
+  if(line.startsWith('"')){let o='',i=1;while(i<line.length){const c=line[i];if(c==='"'){if(line[i+1]==='"'){o+='"';i+=2;continue}break}o+=c;i++}return o}
+  const k=line.indexOf(',');return k<0?line:line.slice(0,k);
+}
+function parseNames(text,csv){
+  const out=[],seen=new Set();
+  text.split(/\r\n|\r|\n/).forEach(line=>{
+    const n=(csv?firstField(line):line).trim();
+    if(!n||seen.has(n))return;
+    if(!out.length&&n==='商品名')return;
+    seen.add(n);out.push(n);
+  });
+  return out;
+}
+function importSheet(){
+  openSheet(`<h3>商品名一括登録</h3>
+  <p class="meta">TXTファイルは1行を1つの商品名として、CSVファイルは1列目を商品名として読み込みます。</p>
+  <label class="fld">読み込むファイル<input id="imf" type="file" accept=".txt,.csv,text/plain,text/csv"></label>
+  <label class="opt"><input type="radio" name="im" value="add" checked><span><b>追加だけ</b><small>ファイルにある新しい商品名を最後に追加します。今の商品はそのままです。</small></span></label>
+  <label class="opt"><input type="radio" name="im" value="rep"><span><b>総入替</b><small>商品の一覧をファイルの内容に置き換えます。ファイルにない商品は、在庫データごと削除します。</small></span></label>
+  <div class="pv" id="pv"></div>
+  <div class="acts"><button class="btn" data-x>キャンセル</button><button class="btn pri" data-ok disabled>登録する</button></div>`);
+  const sh=$('sh'),ok=sh.querySelector('[data-ok]'),pv=$('pv');
+  let names=null,fname='';
+  const mode=()=>sh.querySelector('input[name=im]:checked').value;
+  const plan=()=>{
+    const have=new Set(S.products.map(p=>p.name)),inFile=new Set(names);
+    const fresh=names.filter(n=>!have.has(n));
+    const gone=mode()==='rep'?S.products.filter(p=>!inFile.has(p.name)):[];
+    return {fresh,same:names.length-fresh.length,gone,goneStock:gone.filter(p=>total(p)>0)};
+  };
+  const show=()=>{
+    ok.classList.remove('arm');ok.textContent='登録する';
+    if(!names){pv.innerHTML='';ok.disabled=true;return}
+    if(!names.length){pv.innerHTML='<span class="dan">商品名が見つかりませんでした</span>';ok.disabled=true;return}
+    const p=plan(),ls=a=>a.slice(0,5).map(x=>esc(x.name||x)).join('、')+(a.length>5?` ほか${a.length-5}件`:'');
+    pv.innerHTML=`${esc(fname)}：${names.length}件<br>新しく追加：${p.fresh.length}件${p.fresh.length?`（${ls(p.fresh)}）`:''}<br>登録済み：${p.same}件（在庫とアラーム設定はそのまま）`+
+      (mode()==='rep'?`<br><span class="${p.gone.length?'dan':''}">削除：${p.gone.length}件${p.gone.length?`（${ls(p.gone)}）`:''}</span>${p.goneStock.length?`<br><span class="dan">うち在庫が残っている商品：${p.goneStock.length}件</span>`:''}`:'');
+    ok.disabled=mode()==='add'&&!p.fresh.length;
+  };
+  $('imf').onchange=async e=>{
+    const f=e.target.files[0];if(!f){names=null;show();return}
+    fname=f.name;
+    try{names=parseNames(await readText(f),/\.csv$/i.test(f.name)||f.type==='text/csv')}catch(_){names=[]}
+    show();
+  };
+  sh.querySelectorAll('input[name=im]').forEach(r=>r.onchange=show);
+  sh.querySelector('[data-x]').onclick=closeSheet;
+  ok.onclick=()=>{
+    if(!names||!names.length)return;
+    const p=plan();
+    if(mode()==='rep'&&p.gone.length&&!ok.classList.contains('arm')){
+      ok.classList.add('arm');ok.textContent=`${p.gone.length}件を削除します。もう一度押すと実行`;return;
+    }
+    if(mode()==='add'){
+      S.products.push(...p.fresh.map(n=>({id:uid(),name:n,a1:null,a2:null,lots:{}})));
+      save('list');closeSheet();render();toast(`${p.fresh.length}件の商品を追加しました`);
+    }else{
+      const by=Object.fromEntries(S.products.map(x=>[x.name,x]));
+      S.products=names.map(n=>by[n]||{id:uid(),name:n,a1:null,a2:null,lots:{}});
+      save('both');closeSheet();render(true);toast(`商品を入れ替えました（${names.length}件・削除${p.gone.length}件）`);
+    }
+  };
+}
+$('imp').onclick=importSheet;
+/* ===== Googleドライブ保存
+   フォルダ「賞味期限カレンダー」の中に
+   ・スプレッドシート「商品名」：A列 商品名 / B列 最初の値下げ(日前) / C列 最終値下げ(日前)。行の順番＝並び順
+   ・期限データ.json：{ v, updatedAt, items: { 商品名: { "YYYY-MM-DD": {q, ack} } } }
+   商品名で結び付け、シートにない商品名の期限データは自動削除する ===== */
+const Sync=(()=>{
+  const CLIENT_ID=window.KIGEN_CLIENT_ID||'';
+  const SCOPE='https://www.googleapis.com/auth/drive.file';
+  const API='https://www.googleapis.com/drive/v3/files',UP='https://www.googleapis.com/upload/drive/v3/files',SH='https://sheets.googleapis.com/v4/spreadsheets';
+  const FOLDER='賞味期限カレンダー',SHEET='商品名',JSONF='期限データ.json';
+  const T_FOLDER='application/vnd.google-apps.folder',T_SHEET='application/vnd.google-apps.spreadsheet';
+  const HEAD=['商品名','最初の値下げ（日前）','最終値下げ（日前）'];
+  const MK='kigen-sync-v2';
+  let m={};try{m=JSON.parse(localStorage.getItem(MK))||{}}catch(e){}
+  /* m: {tok,exp,signed,dList,dLots,folder,sheet,json,saved} */
+  const keep=()=>{try{localStorage.setItem(MK,JSON.stringify(m))}catch(e){}};
+  let busy=false,err=false,timer=null,again=false;
+  const valid=()=>!!m.tok&&Date.now()<m.exp;
+  const dirty=()=>!!(m.dList||m.dLots);
+  const redirectUri=()=>location.origin+location.pathname.replace(/index\.html$/,'');
+  function login(silent){
+    const st=uid()+uid();
+    try{sessionStorage.setItem('kigen-state',st);if(silent)sessionStorage.setItem('kigen-silent','1')}catch(e){}
+    const q=new URLSearchParams({client_id:CLIENT_ID,redirect_uri:redirectUri(),response_type:'token',scope:SCOPE,include_granted_scopes:'true',state:st,prompt:silent?'none':'select_account'});
+    location.assign('https://accounts.google.com/o/oauth2/v2/auth?'+q);
+  }
+  function readRedirect(){
+    if(!location.hash||!/access_token=|error=/.test(location.hash))return;
+    const h=new URLSearchParams(location.hash.slice(1));
+    let st='';try{st=sessionStorage.getItem('kigen-state')||''}catch(e){}
+    history.replaceState(null,'',location.pathname+location.search);
+    if(!st||h.get('state')!==st)return;
+    if(h.get('access_token')){m.tok=h.get('access_token');m.exp=Date.now()+(parseInt(h.get('expires_in'))||3600)*1000-120000;m.signed=true;keep()}
+  }
+  async function api(url,opt={}){
+    if(!valid())throw Object.assign(new Error('auth'),{auth:true});
+    const r=await fetch(url,{...opt,headers:{Authorization:'Bearer '+m.tok,...(opt.headers||{})}});
+    if(r.status===401){m.tok='';keep();throw Object.assign(new Error('auth'),{auth:true})}
+    if(r.status===404)throw Object.assign(new Error('404'),{nf:true});
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    return r;
+  }
+  const J=async(url,opt)=>(await api(url,opt)).json();
+  /* 保存してあるIDが生きているか確認。なければ名前で探す（このアプリが作ったファイルだけが見える） */
+  async function alive(id){
+    if(!id)return false;
+    try{const f=await J(`${API}/${id}?fields=id,trashed`);return !f.trashed}catch(e){if(e.nf)return false;throw e}
+  }
+  async function search(name,mime){
+    const q=encodeURIComponent(`name='${name}' and mimeType='${mime}' and trashed=false`);
+    const j=await J(`${API}?q=${q}&fields=files(id)&orderBy=createdTime&pageSize=1`);
+    return j.files&&j.files[0]?j.files[0].id:'';
+  }
+  async function createMeta(meta){return (await J(`${API}?fields=id`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(meta)})).id}
+  async function ensureFolder(){
+    if(await alive(m.folder))return m.folder;
+    m.folder=await search(FOLDER,T_FOLDER)||await createMeta({name:FOLDER,mimeType:T_FOLDER});keep();return m.folder;
+  }
+  /* --- シート --- */
+  async function readSheet(id){
+    const j=await J(`${SH}/${id}/values/A1:C?majorDimension=ROWS`);
+    const rows=j.values||[],out=[],seen=new Set();
+    rows.forEach((r,i)=>{
+      const name=String(r[0]||'').trim();
+      if(!name||(i===0&&name===HEAD[0])||seen.has(name))return;
+      seen.add(name);
+      const n=v=>{const x=parseInt(String(v||'').replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)));return isNaN(x)||x<0?null:x};
+      out.push({name,a1:n(r[1]),a2:n(r[2])});
+    });
+    return {list:out,rows:rows.length};
+  }
+  async function writeSheet(id,oldRows){
+    const vals=[HEAD,...S.products.map(p=>[p.name,p.a1==null?'':p.a1,p.a2==null?'':p.a2])];
+    const n=Math.max(vals.length,oldRows||0);
+    while(vals.length<n)vals.push(['','','']);
+    await api(`${SH}/${id}/values/A1:C${n}?valueInputOption=RAW`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({range:`A1:C${n}`,majorDimension:'ROWS',values:vals})});
+  }
+  async function ensureSheet(folder){
+    if(await alive(m.sheet))return {id:m.sheet,isNew:false};
+    let id=await search(SHEET,T_SHEET),isNew=false;
+    if(!id){
+      id=await createMeta({name:SHEET,mimeType:T_SHEET,parents:[folder]});isNew=true;
+      try{await api(`${SH}/${id}:batchUpdate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requests:[
+        {updateSheetProperties:{properties:{sheetId:0,gridProperties:{frozenRowCount:1}},fields:'gridProperties.frozenRowCount'}},
+        {repeatCell:{range:{sheetId:0,startRowIndex:0,endRowIndex:1},cell:{userEnteredFormat:{textFormat:{bold:true}}},fields:'userEnteredFormat.textFormat.bold'}}]})})}catch(e){}
+    }
+    m.sheet=id;keep();return {id,isNew};
+  }
+  /* --- JSON --- */
+  const lotsJSON=()=>JSON.stringify({v:2,updatedAt:S.lotsAt||0,items:Object.fromEntries(S.products.filter(p=>Object.keys(p.lots).length).map(p=>[p.name,p.lots]))},null,1);
+  async function ensureJson(folder){
+    if(await alive(m.json))return {id:m.json,isNew:false};
+    let id=await search(JSONF,'application/json'),isNew=false;
+    if(!id){id=await createMeta({name:JSONF,mimeType:'application/json',parents:[folder]});isNew=true}
+    m.json=id;keep();return {id,isNew};
+  }
+  async function readJson(id){
+    try{const t=await (await api(`${API}/${id}?alt=media`)).text();if(!t.trim())return null;const j=JSON.parse(t);return j&&j.items?j:null}
+    catch(e){if(e instanceof SyntaxError)return null;throw e}
+  }
+  async function writeJson(id){await api(`${UP}/${id}?uploadType=media`,{method:'PATCH',headers:{'Content-Type':'application/json; charset=UTF-8'},body:lotsJSON()})}
+
+  /* --- 同期本体 --- */
+  async function syncCore(){
+    if(demo)return;
+    const folder=await ensureFolder();
+    const sh=await ensureSheet(folder),js=await ensureJson(folder);
+    const rs=sh.isNew?{list:null,rows:0}:await readSheet(sh.id);
+    const rj=js.isNew?null:await readJson(js.id);
+    if(demo)return;
+    const wasList=m.dList,wasLots=m.dLots,startAt=S.updatedAt;
+    const byName=Object.fromEntries(S.products.map(p=>[p.name,p]));
+    /* 1) 商品リスト：アプリで変更していなければシートが正 */
+    let list;
+    if(wasList||!rs.list||(!rs.list.length&&S.products.length&&!m.saved))list=S.products.map(p=>({name:p.name,a1:p.a1,a2:p.a2}));
+    else list=rs.list;
+    /* 2) 期限データ：アプリで変更していなければ新しい方 */
+    let src;
+    if(wasLots||!rj)src=Object.fromEntries(S.products.map(p=>[p.name,p.lots]));
+    else if((rj.updatedAt||0)>=(S.lotsAt||0))src=rj.items;
+    else src=Object.fromEntries(S.products.map(p=>[p.name,p.lots]));
+    /* 3) 結合：シートにない商品名の期限データは削除 */
+    const names=new Set(list.map(x=>x.name));
+    const lost=Object.keys(src).filter(k=>!names.has(k)&&Object.values(src[k]||{}).some(l=>l&&l.q>0));
+    const remoteOrphan=rj?Object.keys(rj.items).some(k=>!names.has(k)):false;
+    const next=list.map(x=>({id:(byName[x.name]||{}).id||uid(),name:x.name,a1:x.a1,a2:x.a2,lots:JSON.parse(JSON.stringify(src[x.name]||{}))}));
+    if(S.updatedAt!==startAt){again=true;return}  /* 同期中に操作があったらやり直す */
+    const before=JSON.stringify(S.products.map(p=>[p.name,p.a1,p.a2,p.lots]));
+    S.products=next;
+    if(!wasLots&&rj&&(rj.updatedAt||0)>=(S.lotsAt||0))S.lotsAt=rj.updatedAt||0;
+    if(lost.length||remoteOrphan)S.lotsAt=Date.now();
+    saveLocal();
+    if(JSON.stringify(S.products.map(p=>[p.name,p.a1,p.a2,p.lots]))!==before)render();
+    if(lost.length)toast(`商品名シートにない商品の在庫データを削除しました：${lost.slice(0,3).join('、')}${lost.length>3?` ほか${lost.length-3}件`:''}`);
+    /* 4) 書き込み */
+    if(wasList||sh.isNew||(rs.list&&!rs.list.length&&S.products.length&&!m.saved))await writeSheet(sh.id,rs.rows);
+    if(wasLots||js.isNew||!rj||lost.length||remoteOrphan||(S.lotsAt||0)>(rj.updatedAt||0))await writeJson(js.id);
+    if(S.updatedAt===startAt){m.dList=false;m.dLots=false}
+    m.saved=Date.now();keep();
+  }
+  async function syncNow(){
+    if(busy){again=true;return}
+    if(!valid()||demo){paint();return}
+    busy=true;err=false;again=false;paint();
+    try{await syncCore()}catch(e){if(!e.auth)err=true;console.warn('sync',e)}
+    busy=false;paint();
+    if(again&&valid())schedule();
+  }
+  function schedule(){clearTimeout(timer);timer=setTimeout(syncNow,1200)}
+  function changed(kind){
+    if(kind!=='list')S.lotsAt=Date.now(),saveLocal();
+    if(!CLIENT_ID)return;
+    if(kind!=='lots')m.dList=true;
+    if(kind!=='list')m.dLots=true;
+    keep();paint();if(valid())schedule();
+  }
+  function paint(){
+    const b=$('sync');if(!b)return;
+    if(!CLIENT_ID){b.hidden=true;return}
+    b.hidden=false;let t,c='';
+    if(!m.signed){t='Googleでログインして保存';c='need'}
+    else if(busy){t='保存中…'}
+    else if(!valid()){t=dirty()?'未保存あり・タップで保存':'タップしてドライブと同期';c=dirty()?'warn':'need'}
+    else if(err){t='保存に失敗・タップで再試行';c='warn'}
+    else if(dirty()){t='保存待ち…'}
+    else{t='✓ ドライブに保存済み';c='ok'}
+    b.textContent=t;b.className='sync '+c;
+  }
+  function tap(){
+    if(!m.signed||!valid()){login(false);return}
+    if(err){syncNow();return}
+    const at=m.saved?new Date(m.saved):null;
+    openSheet(`<h3>Googleドライブ</h3><p class="meta">Googleドライブの「${FOLDER}」フォルダに保存しています。<br>・スプレッドシート「${SHEET}」：商品名と値下げの日数（スプレッドシートで直接編集できます）<br>・${JSONF}：賞味期限ごとの在庫数${at?`<br>最後に保存：${at.getMonth()+1}月${at.getDate()}日 ${pad(at.getHours())}:${pad(at.getMinutes())}`:''}</p>
+    ${m.sheet?`<p class="meta"><a href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(m.sheet)}/edit" target="_blank" rel="noopener">商品名シートを開く</a>（スプレッドシートで商品名を書き換えると、別の商品として扱われ、元の名前の在庫データは削除されます）</p>`:''}
+    <div class="acts"><button class="btn pri" data-now>今すぐ同期する</button></div>
+    <div class="acts"><button class="btn dan" data-out>ログアウト（この端末のデータを消す）</button></div>
+    <div class="acts"><button class="btn" data-x>閉じる</button></div>
+    <p class="meta"><a href="privacy.html">プライバシーポリシー</a></p>`);
+    const sh=$('sh');
+    sh.querySelector('[data-x]').onclick=closeSheet;
+    sh.querySelector('[data-now]').onclick=()=>{closeSheet();syncNow()};
+    const o=sh.querySelector('[data-out]');
+    o.onclick=()=>{
+      if(dirty()){o.textContent='未保存の変更があります。先に同期してください';return}
+      if(!o.classList.contains('arm')){o.classList.add('arm');o.textContent='もう一度押すとログアウトします';return}
+      m={};keep();S={products:[],updatedAt:0,lotsAt:0};saveLocal();closeSheet();render(true);toast('ログアウトしました。データはドライブに残っています');
+    };
+  }
+  function start(){
+    if(!CLIENT_ID){paint();return}
+    readRedirect();
+    let tried='';try{tried=sessionStorage.getItem('kigen-silent')||''}catch(e){}
+    $('sync').onclick=tap;
+    if(valid()){try{sessionStorage.removeItem('kigen-silent')}catch(e){}syncNow()}
+    else if(m.signed&&!tried){paint();login(true);return}
+    paint();
+    document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&valid())syncNow();else paint()});
+  }
+  return {on:!!CLIENT_ID,signed:()=>!!m.signed,changed,paint,start,syncNow};
+})();
+Sync.start();
+setInterval(()=>{const t=realToday();if(!demo&&t!==T){T=t;render(true)}Sync.paint()},30000);
+/* ===== デモ機能：日付を仮に変更。デモ中の操作は保存せず、終了で元に戻す ===== */
+function sample(){
+  const t=realToday();
+  const P=(name,a1,a2,lots)=>({id:uid(),name,a1,a2,lots:Object.fromEntries(lots.map(([o,q])=>[add(t,o),{q,ack:0}]))});
+  return [P('牛乳 1L',3,1,[[2,6],[9,12]]),P('食パン 6枚切',2,1,[[1,4],[4,10]]),P('プレーンヨーグルト',4,2,[[3,8],[15,10]]),
+    P('絹ごし豆腐',3,1,[[5,9],[11,6]]),P('鶏むね肉',2,0,[[2,5],[6,7]]),P('たまご 10個入',7,3,[[12,20]]),
+    P('焼きそば麺 3食',null,null,[[20,6]]),P('カップうどん',30,14,[[45,24]])];
+}
+function demoOn(){
+  if(demo)return;
+  demo={backup:S};
+  const copy=JSON.parse(JSON.stringify(S));
+  S={products:copy.products.length?copy.products:sample(),updatedAt:copy.updatedAt};
+  T=realToday();document.body.classList.add('dm');render(true);
+  toast(copy.products.length?'デモ中です。日付を動かして試せます（保存されません）':'商品がないので、サンプルの商品でデモを始めます');
+}
+function demoOff(){
+  if(!demo)return;
+  S=demo.backup;demo=null;T=realToday();document.body.classList.remove('dm');render(true);
+  toast('デモを終了しました。元のデータに戻りました');
+}
+const setDay=v=>{if(!demo||!v)return;T=v;render(true)};
+$('dOn').onclick=demoOn;$('dEnd').onclick=demoOff;
+$('prev').onclick=()=>setDay(add(T,-1));
+$('next').onclick=()=>setDay(add(T,1));
+$('real').onclick=()=>setDay(realToday());
+$('vday').addEventListener('change',e=>setDay(e.target.value));
+/* iPhoneのホーム画面用アイコン（PNGが必要なので、icon.svgを描いて作る） */
+(()=>{const im=new Image();im.onload=()=>{try{const c=document.createElement('canvas');c.width=c.height=180;c.getContext('2d').drawImage(im,0,0,180,180);$('ati').href=c.toDataURL('image/png')}catch(e){}};im.src='icon.svg'})();
+render(true);
+}
+</script>
+</body>
+</html>
